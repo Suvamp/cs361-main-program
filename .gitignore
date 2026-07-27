@@ -1,0 +1,11 @@
+data/
+*.pbf
+__pycache__/
+*.pyc
+.env
+.venv/
+node_modules/
+dist/
+.pytest_cache/
+.DS_Store
+routewise-code.zip

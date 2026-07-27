@@ -1,0 +1,69 @@
+services:
+  # --- Engines (off-the-shelf, you configure rather than write) ---
+
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    ports:
+      - "8002:8002"
+    volumes:
+      # Place inland-empire.osm.pbf here; the image auto-builds routing tiles
+      # on first start (a few minutes for the IE clip).
+      - ./data/valhalla:/custom_files
+    environment:
+      - serve_tiles=True
+      - build_admins=True
+      - build_time_zones=True   # needed later for time-dependent routing (Phase 4)
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8002/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  nominatim:
+    image: mediagis/nominatim:4.4
+    ports:
+      - "8080:8080"
+    environment:
+      - PBF_PATH=/nominatim/data/inland-empire.osm.pbf
+      - IMPORT_WIKIPEDIA=false
+      - NOMINATIM_PASSWORD=routewise_dev
+    volumes:
+      - ./data/osm:/nominatim/data
+      - nominatim-db:/var/lib/postgresql/14/main
+    shm_size: 1g
+
+  # --- Spatial storage (unused until Phase 2 "Save route", wired now) ---
+
+  postgis:
+    image: postgis/postgis:16-3.4
+    ports:
+      # Host port 5433: 5432 is taken by a local PostgreSQL on this machine.
+      # In-cluster traffic (api -> postgis:5432) is unaffected.
+      - "5433:5432"
+    environment:
+      - POSTGRES_DB=routewise
+      - POSTGRES_USER=routewise
+      - POSTGRES_PASSWORD=routewise_dev
+    volumes:
+      - postgis-data:/var/lib/postgresql/data
+
+  # --- Your code ---
+
+  api:
+    build: ./api
+    ports:
+      - "8000:8000"
+    environment:
+      - VALHALLA_URL=http://valhalla:8002
+      - NOMINATIM_URL=http://nominatim:8080
+      - DATABASE_URL=postgresql+psycopg://routewise:routewise_dev@postgis:5432/routewise
+    depends_on:
+      - valhalla
+      - nominatim
+      - postgis
+    volumes:
+      - ./api/app:/code/app   # live-reload during development
+
+volumes:
+  nominatim-db:
+  postgis-data:
